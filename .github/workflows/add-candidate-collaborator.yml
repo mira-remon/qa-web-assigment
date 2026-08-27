@@ -10,10 +10,9 @@ jobs:
     permissions:
       contents: read
       issues: write
-      pull-requests: write
 
     steps:
-      - name: Check if comment is approval
+      - name: Check if comment is approval from owner
         id: check-approval
         uses: actions/github-script@v7
         with:
@@ -21,7 +20,7 @@ jobs:
             const comment = context.payload.comment.body;
             const user = context.payload.comment.user.login;
             
-            // Check if user is repo owner
+            // Get repo owner
             const repo = await github.rest.repos.get({
               owner: context.repo.owner,
               repo: context.repo.repo
@@ -33,8 +32,12 @@ jobs:
             const isApproved = comment.toLowerCase().includes('approve') || 
                               comment.toLowerCase().includes('/approve');
             
+            console.log(`Comment from: ${user}, Owner: ${repo.data.owner.login}, IsOwner: ${isOwner}`);
+            console.log(`Approval keyword found: ${isApproved}`);
+            
             if (!isOwner) {
-              core.setFailed('Only the repository owner can approve');
+              console.log('Only repo owner can approve');
+              process.exit(0);
             }
             
             if (!isApproved) {
@@ -43,7 +46,6 @@ jobs:
             }
             
             core.setOutput('is-approved', 'true');
-            core.setOutput('is-owner', isOwner);
 
       - name: Extract GitHub username from issue
         id: extract
@@ -61,7 +63,8 @@ jobs:
               core.setOutput('username', username);
               console.log(`Extracted username: ${username}`);
             } else {
-              core.setFailed('Could not extract GitHub username from issue body');
+              console.log('Could not extract GitHub username from issue body');
+              process.exit(0);
             }
 
       - name: Add collaborator
@@ -86,7 +89,7 @@ jobs:
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: context.issue.number,
-                body: `✅ **Approved!** @${username} has been added as a collaborator!\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/sangeetha-rageswaran/qa-web-assignment/generate)**`
+                body: `✅ **Approved!** @${username} has been added as a collaborator!\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/sangeetha-rageswaran/qa-web-assignment/generate)**\n\nClick the link above to create your own repo from this template.`
               });
             } catch (error) {
               core.setFailed(`Error adding collaborator: ${error.message}`);
