@@ -1,0 +1,68 @@
+name: Add Candidate as Collaborator
+
+on:
+  issues:
+    types: [opened]
+
+jobs:
+  add-collaborator:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Extract GitHub username from issue
+        id: extract
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const body = issue.body || '';
+            
+            // Extract username from issue body (format: @username or username)
+            const usernameMatch = body.match(/@?([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38}[a-zA-Z0-9])?)/);
+            
+            if (usernameMatch && usernameMatch[1]) {
+              const username = usernameMatch[1];
+              core.setOutput('username', username);
+              console.log(`Extracted username: ${username}`);
+            } else {
+              core.setFailed('Could not extract GitHub username from issue body');
+            }
+
+      - name: Add collaborator
+        if: steps.extract.outputs.username
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const username = '${{ steps.extract.outputs.username }}';
+            
+            try {
+              await github.rest.repos.addCollaborator({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                username: username,
+                permission: 'pull'
+              });
+              
+              console.log(`✓ Added ${username} as collaborator with 'pull' permission`);
+              
+              // Comment on the issue
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: `✅ @${username} has been added as a collaborator! You can now access the template and generate your own repository.\n\nVisit: https://github.com/sangeetha-rageswaran/qa-web-assignment/generate`
+              });
+            } catch (error) {
+              core.setFailed(`Error adding collaborator: ${error.message}`);
+              
+              // Comment on the issue with error
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: `❌ Error adding collaborator. Details: ${error.message}`
+              });
+            }
