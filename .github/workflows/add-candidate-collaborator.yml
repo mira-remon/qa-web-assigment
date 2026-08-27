@@ -106,8 +106,18 @@ jobs:
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: context.issue.number,
-                body: `✅ **Approved!** @${username} has been added as a collaborator!\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/sangeetha-rageswaran/qa-web-assignment/generate)**\n\nClick the link above to create your own repo from this template.`
+                body: `✅ **Approved!** @${username} has been added as a collaborator!\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/new?template_name=qa-web-assignment&template_owner=sangeetha-rageswaran)**\n\nClick the link above to create your own repo from this template.`
               });
+              
+              // Close the issue to stop email notifications
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                state: 'closed'
+              });
+              
+              console.log(`✓ Issue closed to stop notifications`);
             } catch (error) {
               console.error(`Error: ${error.message}`);
               
