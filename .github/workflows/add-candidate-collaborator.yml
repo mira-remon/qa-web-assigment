@@ -106,6 +106,7 @@ jobs:
             }
 
       - name: Add collaborator (if not already added)
+        id: add-step
         if: steps.check-collaborator.outputs.is-collaborator == 'false'
         uses: actions/github-script@v7
         with:
@@ -128,41 +129,52 @@ jobs:
               });
               
               console.log(`✓ Added ${username} as collaborator with 'pull' permission`);
-              
-              // Comment on the issue with success
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body: `✅ **Approved!** @${username} has been added as a collaborator!\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/new?template_name=qa-web-assignment&template_owner=sangeetha-rageswaran)**\n\nClick the link above to create your own repo from this template.`
-              });
-              
-              // Close the issue to stop email notifications
-              await github.rest.issues.update({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                state: 'closed'
-              });
-              
-              console.log(`✓ Issue closed to stop notifications`);
+              core.setOutput('success', 'true');
             } catch (error) {
               console.error(`Error: ${error.message}`);
-              
-              // Comment on the issue with error
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body: `❌ Error adding collaborator: ${error.message}`
-              });
+              core.setOutput('error', error.message);
             }
 
-      - name: Skip if already a collaborator
-        if: steps.check-collaborator.outputs.is-collaborator == 'true'
+      - name: Post approval comment
+        if: steps.extract.outputs.username
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
             const username = '${{ steps.extract.outputs.username }}';
-            console.log(`Skipping: ${username} is already a collaborator (duplicate approval prevented)`);
+            const isCollaborator = '${{ steps.check-collaborator.outputs.is-collaborator }}';
+            const addError = '${{ steps.add-step.outputs.error }}';
+            
+            let message = '';
+            
+            if (addError && addError !== '' && addError !== 'null') {
+              message = `❌ Error adding collaborator: ${addError}`;
+            } else if (isCollaborator === 'true') {
+              message = `✅ **Already a collaborator!** @${username} already has access.\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/new?template_name=qa-web-assignment&template_owner=sangeetha-rageswaran)**\n\nClick the link above to create your own repo from this template.`;
+            } else {
+              message = `✅ **Approved!** @${username} has been added as a collaborator!\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/new?template_name=qa-web-assignment&template_owner=sangeetha-rageswaran)**\n\nClick the link above to create your own repo from this template.`;
+            }
+            
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: message
+            });
+            
+            console.log(`Comment posted successfully`);
+
+      - name: Close the issue
+        if: steps.extract.outputs.username
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.WORKFLOW_TOKEN }}
+          script: |
+            await github.rest.issues.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              state: 'closed'
+            });
+            
+            console.log(`✓ Issue closed to stop notifications`);
