@@ -84,7 +84,7 @@ jobs:
               process.exit(0);
             }
 
-      - name: Add or skip collaborator (with fresh check each time)
+      - name: Add collaborator
         id: add-step
         if: steps.extract.outputs.username
         uses: actions/github-script@v7
@@ -92,51 +92,44 @@ jobs:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
             const username = '${{ steps.extract.outputs.username }}';
-            let isAlreadyCollaborator = false;
             let addError = '';
             
             try {
-              // Check if user is CURRENTLY a collaborator (fresh check, not cached)
-              await github.rest.repos.getCollaboratorPermissionLevel({
+              console.log(`Adding ${username} as collaborator...`);
+              
+              // Try to add collaborator with pull permission (read-only)
+              const response = await github.rest.repos.addCollaborator({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                username: username
+                username: username,
+                permission: 'pull'
               });
               
-              console.log(`User ${username} is already a collaborator`);
-              isAlreadyCollaborator = true;
-              core.setOutput('is-collaborator', 'true');
-            } catch (error) {
-              if (error.status === 404) {
-                console.log(`User ${username} is NOT a collaborator - will add them`);
-                isAlreadyCollaborator = false;
-                core.setOutput('is-collaborator', 'false');
-                
-                // User is not a collaborator, so add them now
-                try {
-                  // Verify user exists
-                  await github.rest.users.getByUsername({
-                    username: username
-                  });
-                  
-                  // Add collaborator with pull permission (read-only)
-                  await github.rest.repos.addCollaborator({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    username: username,
-                    permission: 'pull'
-                  });
-                  
-                  console.log(`✓ Successfully added ${username} as collaborator with 'pull' permission`);
-                  core.setOutput('success', 'true');
-                } catch (addErr) {
-                  console.error(`Error adding collaborator: ${addErr.message}`);
-                  addError = addErr.message;
-                  core.setOutput('error', addErr.message);
-                }
-              } else {
-                throw error;
+              console.log(`Response status: ${response.status}`);
+              console.log(`Full response:`, JSON.stringify(response.data, null, 2));
+              
+              if (response.status === 201) {
+                console.log(`✓ Successfully invited ${username} as collaborator`);
+                core.setOutput('success', 'true');
+                core.setOutput('status', 'invited');
+              } else if (response.status === 204) {
+                console.log(`✓ ${username} was already a collaborator or invitation was updated`);
+                core.setOutput('success', 'true');
+                core.setOutput('status', 'already-collaborator');
               }
+            } catch (error) {
+              console.error(`Error: ${error.status} - ${error.message}`);
+              console.error(`Full error:`, JSON.stringify(error, null, 2));
+              
+              if (error.status === 404) {
+                // User doesn't exist
+                addError = `User ${username} not found on GitHub`;
+              } else {
+                addError = error.message;
+              }
+              
+              core.setOutput('error', addError);
+              core.setOutput('status', 'error');
             }
 
       - name: Post approval comment
@@ -146,17 +139,19 @@ jobs:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
             const username = '${{ steps.extract.outputs.username }}';
-            const isCollaborator = '${{ steps.add-step.outputs.is-collaborator }}';
+            const status = '${{ steps.add-step.outputs.status }}';
             const addError = '${{ steps.add-step.outputs.error }}';
             
             let message = '';
             
             if (addError && addError !== '' && addError !== 'null') {
               message = `❌ Error adding collaborator: ${addError}`;
-            } else if (isCollaborator === 'true') {
+            } else if (status === 'already-collaborator') {
               message = `✅ **Already a collaborator!** @${username} already has access.\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/new?template_name=qa-web-assignment&template_owner=sangeetha-rageswaran)**\n\nClick the link above to create your own repo from this template.`;
-            } else {
+            } else if (status === 'invited') {
               message = `✅ **Approved!** @${username} has been added as a collaborator!\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/new?template_name=qa-web-assignment&template_owner=sangeetha-rageswaran)**\n\nClick the link above to create your own repo from this template.`;
+            } else {
+              message = `⚠️ Workflow completed but status unclear`;
             }
             
             await github.rest.issues.createComment({
