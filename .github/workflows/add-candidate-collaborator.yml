@@ -12,8 +12,25 @@ jobs:
       issues: write
 
     steps:
+      - name: Check if already approved
+        id: check-approved
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.WORKFLOW_TOKEN }}
+          script: |
+            const labels = context.payload.issue.labels || [];
+            const isApproved = labels.some(label => label.name === 'approved');
+            
+            if (isApproved) {
+              console.log('Issue already approved - skipping to prevent duplicates');
+              process.exit(0);
+            }
+            
+            core.setOutput('should-continue', 'true');
+
       - name: Check if comment is approval from owner
         id: check-approval
+        if: steps.check-approved.outputs.should-continue == 'true'
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
@@ -154,6 +171,21 @@ jobs:
             });
             
             console.log(`Comment posted successfully`);
+
+      - name: Add approved label to prevent future runs
+        if: steps.extract.outputs.username && steps.add-step.outputs.added == 'true'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.WORKFLOW_TOKEN }}
+          script: |
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              labels: ['approved']
+            });
+            
+            console.log(`Added 'approved' label to prevent duplicate runs`);
 
       - name: Close the issue
         if: steps.extract.outputs.username && steps.add-step.outputs.added == 'true'
