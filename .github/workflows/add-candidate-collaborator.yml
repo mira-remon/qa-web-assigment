@@ -2,7 +2,7 @@ name: Add Candidate as Collaborator (With Approval)
 
 on:
   issue_comment:
-    types: [created]
+    types: [created, edited]
 
 jobs:
   add-collaborator:
@@ -18,8 +18,11 @@ jobs:
         with:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
-            const comment = context.payload.comment.body;
+            const comment = context.payload.comment.body.trim();
             const user = context.payload.comment.user.login;
+            
+            console.log(`Raw comment: "${comment}"`);
+            console.log(`Comment length: ${comment.length}`);
             
             // Get repo owner
             const repo = await github.rest.repos.get({
@@ -29,20 +32,24 @@ jobs:
             
             const isOwner = user === repo.data.owner.login;
             
-            // Check if comment contains approval keyword
-            const isApproved = comment.toLowerCase().includes('approve') || 
-                              comment.toLowerCase().includes('/approve');
-            
             console.log(`Comment from: ${user}, Owner: ${repo.data.owner.login}, IsOwner: ${isOwner}`);
-            console.log(`Approval keyword found: ${isApproved}`);
             
             if (!isOwner) {
               console.log('Only repo owner can approve');
               process.exit(0);
             }
             
+            // Check if comment contains approval keyword (case insensitive)
+            const lowerComment = comment.toLowerCase();
+            const isApproved = lowerComment.includes('approve') || 
+                              lowerComment.includes('+1') ||
+                              lowerComment.includes('👍');
+            
+            console.log(`Lowercase comment: "${lowerComment}"`);
+            console.log(`Approval keyword found: ${isApproved}`);
+            
             if (!isApproved) {
-              console.log('Comment does not contain approval keyword');
+              console.log('Comment does not contain approval keyword (approve, +1, or 👍)');
               process.exit(0);
             }
             
