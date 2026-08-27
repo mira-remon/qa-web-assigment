@@ -1,8 +1,8 @@
 name: Add Candidate as Collaborator (With Approval via Reaction)
 
 on:
-  issue_comment_reaction:
-    types: [created]
+  issue_comment:
+    types: [created, edited]
 
 jobs:
   add-collaborator:
@@ -12,17 +12,14 @@ jobs:
       issues: write
 
     steps:
-      - name: Check if reaction is thumbs up from owner
+      - name: Check if owner added approval (by checking if comment body contains +1 or 👍)
         id: check-approval
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
-            const reaction = context.payload.action;
-            const user = context.payload.sender.login;
-            const reactionContent = context.payload.comment_reaction || '+1';
-            
-            console.log(`Reaction: ${reactionContent}, From: ${user}`);
+            const comment = context.payload.comment.body.trim();
+            const user = context.payload.comment.user.login;
             
             // Get repo owner
             const repo = await github.rest.repos.get({
@@ -32,16 +29,24 @@ jobs:
             
             const isOwner = user === repo.data.owner.login;
             
+            console.log(`Comment: "${comment}", From: ${user}`);
             console.log(`Repo Owner: ${repo.data.owner.login}, Is Approver Owner: ${isOwner}`);
-            console.log(`Reaction type: ${reactionContent}`);
             
             if (!isOwner) {
               console.log('Only repo owner can approve');
               process.exit(0);
             }
             
-            if (reactionContent !== '+1') {
-              console.log('Only +1 (thumbs up) reactions trigger approval');
+            // Check if comment is just "+1" or "👍" or similar approval indicators
+            const isApprovalComment = comment === '+1' || 
+                                     comment === '👍' || 
+                                     comment.toLowerCase() === 'approve' ||
+                                     comment.toLowerCase() === '/approve';
+            
+            console.log(`Is approval comment: ${isApprovalComment}`);
+            
+            if (!isApprovalComment) {
+              console.log('Comment is not an approval (+1, 👍, approve, /approve)');
               process.exit(0);
             }
             
