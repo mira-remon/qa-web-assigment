@@ -1,7 +1,7 @@
-name: Add Candidate as Collaborator (With Approval)
+name: Add Candidate as Collaborator (With Approval via Reaction)
 
 on:
-  issue_comment:
+  issue_comment_reaction:
     types: [created]
 
 jobs:
@@ -12,14 +12,17 @@ jobs:
       issues: write
 
     steps:
-      - name: Check if comment is approval from owner
+      - name: Check if reaction is thumbs up from owner
         id: check-approval
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
-            const comment = context.payload.comment.body;
-            const user = context.payload.comment.user.login;
+            const reaction = context.payload.action;
+            const user = context.payload.sender.login;
+            const reactionContent = context.payload.comment_reaction || '+1';
+            
+            console.log(`Reaction: ${reactionContent}, From: ${user}`);
             
             // Get repo owner
             const repo = await github.rest.repos.get({
@@ -29,20 +32,16 @@ jobs:
             
             const isOwner = user === repo.data.owner.login;
             
-            // Check if comment contains approval keyword
-            const isApproved = comment.toLowerCase().includes('approve') || 
-                              comment.toLowerCase().includes('/approve');
-            
-            console.log(`Comment from: ${user}, Owner: ${repo.data.owner.login}, IsOwner: ${isOwner}`);
-            console.log(`Approval keyword found: ${isApproved}`);
+            console.log(`Repo Owner: ${repo.data.owner.login}, Is Approver Owner: ${isOwner}`);
+            console.log(`Reaction type: ${reactionContent}`);
             
             if (!isOwner) {
               console.log('Only repo owner can approve');
               process.exit(0);
             }
             
-            if (!isApproved) {
-              console.log('Comment does not contain approval keyword');
+            if (reactionContent !== '+1') {
+              console.log('Only +1 (thumbs up) reactions trigger approval');
               process.exit(0);
             }
             
