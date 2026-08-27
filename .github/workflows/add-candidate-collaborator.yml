@@ -16,6 +16,7 @@ jobs:
         id: check-approval
         uses: actions/github-script@v7
         with:
+          github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
             const comment = context.payload.comment.body;
             const user = context.payload.comment.user.login;
@@ -52,11 +53,19 @@ jobs:
         if: steps.check-approval.outputs.is-approved == 'true'
         uses: actions/github-script@v7
         with:
+          github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
             const issue = context.payload.issue.body || '';
+            console.log(`Issue body: ${issue}`);
             
-            // Extract username from issue body (format: @username or username)
-            const usernameMatch = issue.match(/@?([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38}[a-zA-Z0-9])?)/);
+            // Extract username - look for various formats
+            // Format 1: "GitHub Username: username"
+            let usernameMatch = issue.match(/[Gg]ithub\s+[Uu]sername:?\s*@?([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38}[a-zA-Z0-9])?)/);
+            
+            // Format 2: Just @username or username
+            if (!usernameMatch) {
+              usernameMatch = issue.match(/@?([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38}[a-zA-Z0-9])?)/);
+            }
             
             if (usernameMatch && usernameMatch[1]) {
               const username = usernameMatch[1];
@@ -64,6 +73,7 @@ jobs:
               console.log(`Extracted username: ${username}`);
             } else {
               console.log('Could not extract GitHub username from issue body');
+              console.log('Please ensure issue body contains GitHub username');
               process.exit(0);
             }
 
@@ -71,10 +81,17 @@ jobs:
         if: steps.extract.outputs.username
         uses: actions/github-script@v7
         with:
+          github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
             const username = '${{ steps.extract.outputs.username }}';
             
             try {
+              // Verify user exists
+              await github.rest.users.getByUsername({
+                username: username
+              });
+              
+              // Add collaborator with pull permission (read-only)
               await github.rest.repos.addCollaborator({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -92,7 +109,7 @@ jobs:
                 body: `✅ **Approved!** @${username} has been added as a collaborator!\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/sangeetha-rageswaran/qa-web-assignment/generate)**\n\nClick the link above to create your own repo from this template.`
               });
             } catch (error) {
-              core.setFailed(`Error adding collaborator: ${error.message}`);
+              console.error(`Error: ${error.message}`);
               
               // Comment on the issue with error
               await github.rest.issues.createComment({
