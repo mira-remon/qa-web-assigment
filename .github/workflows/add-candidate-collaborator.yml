@@ -12,13 +12,40 @@ jobs:
       issues: write
 
     steps:
-      - name: Check if comment is approval from owner
-        id: check-approval
+      - name: Check if already approved (prevent duplicates)
+        id: check-duplicate
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
-            const comment = context.payload.comment.body.trim();
+            // Get all comments on this issue
+            const comments = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number
+            });
+            
+            // Check if there's already an approval comment from the workflow
+            const hasApprovalComment = comments.data.some(comment => 
+              comment.body.includes('✅ **Approved!**') || 
+              comment.body.includes('✅ **Already a collaborator!**')
+            );
+            
+            if (hasApprovalComment) {
+              console.log('Approval already processed - skipping duplicate');
+              process.exit(0);
+            }
+            
+            core.setOutput('should-continue', 'true');
+
+      - name: Check if comment is approval from owner
+        id: check-approval
+        if: steps.check-duplicate.outputs.should-continue == 'true'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.WORKFLOW_TOKEN }}
+          script: |
+            const comment = context.payload.comment.body;
             const user = context.payload.comment.user.login;
             
             // Get repo owner
@@ -29,24 +56,20 @@ jobs:
             
             const isOwner = user === repo.data.owner.login;
             
-            console.log(`Comment: "${comment}", From: ${user}`);
-            console.log(`Repo Owner: ${repo.data.owner.login}, Is Approver Owner: ${isOwner}`);
+            // Check if comment contains approval keyword
+            const isApproved = comment.toLowerCase().includes('approve') || 
+                              comment.toLowerCase().includes('/approve');
+            
+            console.log(`Comment from: ${user}, Owner: ${repo.data.owner.login}, IsOwner: ${isOwner}`);
+            console.log(`Approval keyword found: ${isApproved}`);
             
             if (!isOwner) {
               console.log('Only repo owner can approve');
               process.exit(0);
             }
             
-            // Check if comment is just "+1" or "👍" or similar approval indicators
-            const isApprovalComment = comment === '+1' || 
-                                     comment === '👍' || 
-                                     comment.toLowerCase() === 'approve' ||
-                                     comment.toLowerCase() === '/approve';
-            
-            console.log(`Is approval comment: ${isApprovalComment}`);
-            
-            if (!isApprovalComment) {
-              console.log('Comment is not an approval (+1, 👍, approve, /approve)');
+            if (!isApproved) {
+              console.log('Comment does not contain approval keyword');
               process.exit(0);
             }
             
@@ -81,7 +104,7 @@ jobs:
               process.exit(0);
             }
 
-      - name: Add or resend collaborator invitation (with detailed logging)
+      - name: Add or skip collaborator (with fresh check each time)
         id: add-step
         if: steps.extract.outputs.username
         uses: actions/github-script@v7
@@ -91,105 +114,52 @@ jobs:
             const username = '${{ steps.extract.outputs.username }}';
             let isAlreadyCollaborator = false;
             let addError = '';
-            let statusMessage = '';
-            
-            console.log(`\n=== Starting collaborator check for: ${username} ===`);
             
             try {
               // Check if user is CURRENTLY a collaborator (fresh check, not cached)
-              console.log(`Attempting to get collaborator permission level for ${username}...`);
-              const response = await github.rest.repos.getCollaboratorPermissionLevel({
+              await github.rest.repos.getCollaboratorPermissionLevel({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 username: username
               });
               
-              console.log(`✓ API Response received:`, JSON.stringify(response.data, null, 2));
-              const permission = response.data.permission;
-              console.log(`User ${username} has permission: ${permission}`);
-              
-              // Check if permission is "none" (pending invitation)
-              if (permission === 'none') {
-                console.log(`⚠️  User has pending invitation (permission: none) - Re-sending invitation...`);
-                
-                try {
-                  console.log(`Resending collaborator invitation for ${username}...`);
-                  const resendResponse = await github.rest.repos.addCollaborator({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    username: username,
-                    permission: 'pull'
-                  });
-                  
-                  console.log(`✓ Successfully resent invitation to ${username}`);
-                  console.log(`Response:`, JSON.stringify(resendResponse.data, null, 2));
-                  statusMessage = `Invitation resent to ${username}`;
-                  core.setOutput('success', 'true');
-                  core.setOutput('status', statusMessage);
-                } catch (resendErr) {
-                  console.error(`✗ Error resending invitation: ${resendErr.status} - ${resendErr.message}`);
-                  addError = resendErr.message;
-                  statusMessage = `Error resending invitation: ${resendErr.message}`;
-                  core.setOutput('error', addError);
-                  core.setOutput('status', statusMessage);
-                }
-              } else {
-                // User has active permission
-                console.log(`User ${username} is already a collaborator with active permission: ${permission}`);
-                isAlreadyCollaborator = true;
-                statusMessage = `Already a collaborator with ${permission} access`;
-                core.setOutput('is-collaborator', 'true');
-                core.setOutput('status', statusMessage);
-              }
+              console.log(`User ${username} is already a collaborator`);
+              isAlreadyCollaborator = true;
+              core.setOutput('is-collaborator', 'true');
             } catch (error) {
-              console.log(`✗ Error response: Status ${error.status}, Message: ${error.message}`);
-              
               if (error.status === 404) {
-                console.log(`User ${username} is NOT a collaborator (404) - Will add them now`);
+                console.log(`User ${username} is NOT a collaborator - will add them`);
                 isAlreadyCollaborator = false;
                 core.setOutput('is-collaborator', 'false');
                 
                 // User is not a collaborator, so add them now
                 try {
-                  console.log(`\nVerifying user ${username} exists...`);
-                  const userCheck = await github.rest.users.getByUsername({
+                  // Verify user exists
+                  await github.rest.users.getByUsername({
                     username: username
                   });
-                  console.log(`✓ User ${username} exists: ${userCheck.data.login}`);
                   
-                  console.log(`\nAdding ${username} as collaborator with 'pull' permission...`);
-                  const addResponse = await github.rest.repos.addCollaborator({
+                  // Add collaborator with pull permission (read-only)
+                  await github.rest.repos.addCollaborator({
                     owner: context.repo.owner,
                     repo: context.repo.repo,
                     username: username,
                     permission: 'pull'
                   });
                   
-                  console.log(`✓ Successfully added ${username} as collaborator`);
-                  console.log(`Response:`, JSON.stringify(addResponse.data, null, 2));
-                  statusMessage = `Successfully added as collaborator`;
+                  console.log(`✓ Successfully added ${username} as collaborator with 'pull' permission`);
                   core.setOutput('success', 'true');
-                  core.setOutput('status', statusMessage);
                 } catch (addErr) {
-                  console.error(`✗ Error adding collaborator: ${addErr.status} - ${addErr.message}`);
-                  console.error(`Full error:`, JSON.stringify(addErr, null, 2));
+                  console.error(`Error adding collaborator: ${addErr.message}`);
                   addError = addErr.message;
-                  statusMessage = `Error adding collaborator: ${addErr.message}`;
-                  core.setOutput('error', addError);
-                  core.setOutput('status', statusMessage);
+                  core.setOutput('error', addErr.message);
                 }
               } else {
-                console.error(`✗ Unexpected error (Status ${error.status}): ${error.message}`);
-                addError = `Unexpected API error: ${error.message}`;
-                statusMessage = addError;
-                core.setOutput('error', addError);
-                core.setOutput('status', statusMessage);
+                throw error;
               }
             }
-            
-            console.log(`\n=== Collaborator check complete ===\n`);
 
-      - name: Post approval comment with mention
+      - name: Post approval comment
         if: steps.extract.outputs.username
         uses: actions/github-script@v7
         with:
@@ -198,14 +168,11 @@ jobs:
             const username = '${{ steps.extract.outputs.username }}';
             const isCollaborator = '${{ steps.add-step.outputs.is-collaborator }}';
             const addError = '${{ steps.add-step.outputs.error }}';
-            const status = '${{ steps.add-step.outputs.status }}';
-            
-            console.log(`Posting comment with status: ${status}`);
             
             let message = '';
             
             if (addError && addError !== '' && addError !== 'null') {
-              message = `❌ @${username} Error adding collaborator: ${addError}\n\n**Status:** ${status}`;
+              message = `❌ Error adding collaborator: ${addError}`;
             } else if (isCollaborator === 'true') {
               message = `✅ **Already a collaborator!** @${username} already has access.\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/new?template_name=qa-web-assignment&template_owner=sangeetha-rageswaran)**\n\nClick the link above to create your own repo from this template.`;
             } else {
@@ -219,7 +186,7 @@ jobs:
               body: message
             });
             
-            console.log(`✓ Comment posted successfully with @mention`);
+            console.log(`Comment posted successfully`);
 
       - name: Close the issue
         if: steps.extract.outputs.username
