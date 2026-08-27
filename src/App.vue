@@ -17,16 +17,23 @@
           </div>
         </section>
         <section class="user">
-          <div class="user-section" @click="toggleLogout">
-            <i class="fas fa-user-circle"></i>
-            <div class="logout" v-if="showLogoutMenu" @click.stop="logOut">
-              <span>Sign Out
-                <i class="fas fa-sign-out-alt"></i>
-              </span>
-            </div>
+          <div class="user-section">
+            <button
+              type="button"
+              class="user-menu-button"
+              aria-label="User menu"
+              :aria-expanded="showLogoutMenu"
+              @click="toggleLogout"
+            >
+              <i class="fas fa-user-circle" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="logout" v-if="showLogoutMenu" @click="logOut">
+              Sign Out
+              <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
+            </button>
           </div>
           <button class="btn-logout" @click="logOut">
-            <i class="fas fa-sign-out-alt"></i>
+            <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
             Logout
           </button>
         </section>
@@ -38,7 +45,7 @@
         <h1 style="background-color:darkolivegreen;">Automation doesn't stop at testing, it's just a beginning!</h1>
         <form @submit.prevent="logIn">
           <fieldset>
-            <div v-if="errorMessage" class="error-message">
+            <div v-if="errorMessage" class="error-message" role="alert">
               {{ errorMessage }}
             </div>
             <label for="email">User</label>
@@ -96,6 +103,8 @@
 </template>
 
 <script>
+import { users } from '../js/users.js'
+
 export default {
   name: 'App',
   data() {
@@ -105,11 +114,7 @@ export default {
       isLoggedIn: false,
       showLogoutMenu: false,
       errorMessage: '',
-      users: [
-        { email: 'admin@admin.com', password: '2020' },
-        { email: 'biancunha@gmail.com', password: '123456' },
-        { email: 'growdev@growdev.com.br', password: 'growdev123' }
-      ]
+      users
     }
   },
   methods: {
@@ -138,9 +143,11 @@ export default {
     },
     checkLogged() {
       const logged = localStorage.getItem('logged');
-      this.isLoggedIn = !!logged;
-      if (logged) {
+      this.isLoggedIn = this.users.some(user => user.email === logged);
+      if (this.isLoggedIn) {
         console.log(`User logged: ${logged}`);
+      } else if (logged) {
+        localStorage.removeItem('logged');
       }
     }
   },
@@ -153,4 +160,3 @@ export default {
 <style scoped>
 @import '../css/style.css';
 </style>
-

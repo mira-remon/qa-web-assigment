@@ -1,38 +1,146 @@
-# Test assignment
-We are looking for Automation Engineers that have the mindset "only the sky is the limit"
-and "automation doesn't stop at testing, it's just a beginning!" ;)
+# QA web assignment
 
-## Purpose
-The purpose of this test assignment is to assess the applicant's automation skills, allowing him/her to show the best they can do and how fast they can learn.
+This repository contains my Playwright tests for the Vue login application. The original task is available in [ASSIGNMENT.md](./ASSIGNMENT.md).
 
-## What's Expected
+## Getting started
 
-- **Automated tests for the login functionality** - Test all aspects of the login feature
-- **Good test coverage** - Comprehensive test scenarios for login functionality
-- **Edge cases** - Include tests for boundary conditions and unusual inputs
-- **Detailed comments and descriptions** - Make sure each test has clear documentation explaining what it tests and why
-- **Clean and maintainable test code** - Write code that is easy to understand and maintain
+You need Node.js 20 or newer.
 
-### Add-ons (Optional)
-- **Pipeline Integration** - Set up CI/CD pipeline (GitHub Actions, GitLab CI, etc.) to run tests automatically
-- **Accessibility (a11y)** - Include tests for accessibility compliance and user experience for all users
+```bash
+npm install
+npx playwright install chromium
+```
 
-## Focus
-- **Tests are runnable** - All tests should execute without errors and provide clear results
-- **Project contains only necessary sources** - Keep the codebase clean with only essential files
+Start the application manually with:
 
-## When the Assignment is Complete
-1. Push your solution to GitHub (or GitLab)
-2. Set the repository visibility to **public**
-3. Send us the link to your repository
+```bash
+npm run dev
+```
 
-## Important Notes
-- We don't expect you to spend weeks (and sleepless nights) on doing it. Lets see how far you can get in 6-10 hours. We want to see how you approach and solve problems.
-- You will find the users to login in users.js.
-- If you have any questions, please contact us.
+Vite serves the application at `http://localhost:5173`.
 
-PS.
-- It is an open assignment. There is no right/wrong answer and there is no end goal other than proving your skills towards automation, pipeline, coverage, etc. 
+## Running the tests
 
-**Good Luck!**
+Run the Playwright suite with:
 
+```bash
+npm run test:e2e
+```
+
+There is no need to start Vite separately. Playwright starts the server, waits for it to be ready, runs the tests, and stops it afterwards.
+
+Other commands:
+
+```bash
+npm test                   # Unit tests
+npm run test:e2e:headed    # Playwright with a visible browser
+npm run test:e2e:ui        # Playwright UI mode
+npm run test:e2e:report    # Open the latest HTML report
+npm run build              # Production build
+```
+
+## What is covered
+
+The functional tests cover:
+
+- The login form and masked password field
+- Successful login for every user in `js/users.js`
+- Incorrect, missing, unknown, whitespace-padded, and case-changed credentials
+- Clearing an error when the user starts correcting the form
+- Keeping a valid session after a reload
+- Rejecting an unknown value stored as a session
+- Logout through both available controls
+
+The accessibility tests use axe to run WCAG Level A and AA checks before and after login. There is also a keyboard-only login test. Automated scans catch many common problems, but they do not replace manual keyboard and screen-reader testing.
+
+## AI assistance
+
+I used ChatGPT as a coding assistant in two places:
+
+- To help diagnose an npm 12 installation error caused by `allow-remote=none` and a lockfile that pointed to ABN AMRO's private Nexus registry
+- To help optimize the data-driven invalid-login scenarios in `tests/specs/login.spec.js`
+
+I reviewed and adapted the suggestions to this application and verified the result by running the tests and production build.
+
+## Design decisions
+
+### Why use a page object?
+
+`LoginPage.js` keeps the login locators and common actions in one place. This avoids repeating the same selectors and login steps in every test. If the form changes, there is one main file to update. The project has only one page object because adding more layers would not help this small application.
+
+### Why are invalid logins data-driven?
+
+All invalid attempts follow the same steps and expect the same result. Keeping the email, password, and case name in one array avoids duplicate test bodies. It also makes a new boundary case easy to add without changing the test logic.
+
+### How does Playwright start Vite?
+
+The `webServer` section in `playwright.config.js` runs `npm run dev -- --host 127.0.0.1`. Playwright waits until `http://127.0.0.1:5173` responds before starting the tests and stops the server after the run. The tests can therefore use `page.goto('/')` instead of repeating the full URL.
+
+### Why use roles and exact labels?
+
+Role and label locators describe the controls as a user or assistive technology finds them. They are usually more stable than CSS classes. Exact matching is used for the `User` field because partial matching can also match the `User menu` button.
+
+### How are tests isolated?
+
+Playwright gives each test a fresh browser context. The login suite also clears local storage and reloads the page in `beforeEach`. This ensures a session created by one test cannot change the starting state of another test.
+
+### What does axe check?
+
+Axe automatically checks many WCAG Level A and AA rules, including form labels, accessible names, ARIA usage, document structure, and colour contrast. It cannot prove complete accessibility. Screen-reader behaviour, clear wording, logical user journeys, and some keyboard or visual issues still require manual testing. This is why the suite also contains a keyboard-only login test.
+
+### How do screenshots, retries, and traces work?
+
+Playwright takes a screenshot whenever a test fails and attaches it to the HTML report. Local runs do not retry by default. In CI, a failed test is retried once, and Playwright records a trace for that first retry. The trace contains the test actions, DOM snapshots, network activity, and console output for debugging.
+
+### Why reject a forged local-storage session?
+
+The application stores the logged-in user's email in local storage. Checking only whether that value exists would allow any non-empty value to appear authenticated. The application now confirms that the stored email belongs to a known user; otherwise, it removes the value and shows the login form. This improves the demo's session handling, although a production application would validate sessions on a server.
+
+## Project structure
+
+```text
+.github/
+└── workflows/
+    └── tests.yml                 # CI pipeline
+css/
+└── style.css                    # Application styling
+img/                             # Application images
+js/
+├── users.js                     # Shared login data
+└── users.test.js                # Unit test
+src/
+├── App.vue                      # Vue application
+└── main.js                      # Vue entry point
+tests/
+├── pages/
+│   └── LoginPage.js             # Locators and reusable actions
+└── specs/
+    ├── accessibility.spec.js    # Axe and keyboard tests
+    └── login.spec.js            # Login scenarios
+ASSIGNMENT.md                    # Original task
+README.md                        # Setup and solution notes
+index.html                       # Application entry page
+package.json                     # Dependencies and commands
+playwright.config.js             # Playwright and Vite server setup
+vite.config.js                   # Vite and Vitest setup
+```
+
+`LoginPage.js` contains the locators and common actions. The specs contain the scenarios. Both the application and tests import the same `users.js` file, so the credentials have one source of truth.
+
+## Reports
+
+Playwright writes its HTML report to `playwright-report/`. A failed test includes a screenshot, and the first retry includes a trace. Open the report with:
+
+```bash
+npm run test:e2e:report
+```
+
+## Continuous integration
+
+The workflow in `.github/workflows/tests.yml` runs for pushes and pull requests. It installs the dependencies and Chromium, runs the unit tests, builds the application, and then runs the Playwright suite. The Playwright report is uploaded as an artifact even if a test fails.
+
+## npm installation note
+
+The original `package-lock.json` contained package URLs from ABN AMRO's private Nexus registry. With npm 12, remote package downloads are blocked by default through `allow-remote=none`. Because the configured registry was public npm while the lockfile URLs pointed to Nexus, `npm install` returned `EALLOWREMOTE`. Trying the Nexus URL without access to the ABN network then returned `ENOTFOUND`.
+
+For this standalone assignment, I regenerated the lockfile against `https://registry.npmjs.org/`. The current lockfile no longer contains private Nexus URLs, so a normal `npm install` works without ABN network access.

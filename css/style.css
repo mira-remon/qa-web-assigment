@@ -82,6 +82,12 @@ main {
     background-color: white;
 }
 
+#email:focus-visible, #password:focus-visible, .btn-login:focus-visible, .btn-logout:focus-visible,
+.user-menu-button:focus-visible, .logout:focus-visible {
+    outline: 3px solid white;
+    outline-offset: 3px;
+}
+
 .btn-login {
     margin-top: 20px;
     background-color: #3E3F41;
@@ -147,8 +153,15 @@ header {
 }
 
 .user-section {
-    font-size: 40px;
     position: relative;
+}
+
+.user-menu-button {
+    padding: 0;
+    border: 0;
+    color: white;
+    background: transparent;
+    font-size: 40px;
     cursor: pointer;
 }
 
@@ -158,17 +171,18 @@ header {
     border-radius: 0 0 10px 10px;
     font-size: .9rem;
     background-color: #763C31;
-    display: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    color: white;
+    cursor: pointer;
     position: absolute;
     right: 0;
 }
 
-.logout.active {
-    display: flex;
-}
-
 .btn-logout {
-    background-color: #d9534f;
+    background-color: #c9302c;
     color: white;
     border: none;
     padding: 10px 20px;
@@ -182,7 +196,7 @@ header {
 }
 
 .btn-logout:hover {
-    background-color: #c9302c;
+    background-color: #a82824;
 }
 
 /*  FOOTER  */
