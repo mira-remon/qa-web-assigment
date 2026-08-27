@@ -77,7 +77,7 @@ jobs:
               process.exit(0);
             }
 
-      - name: Add or skip collaborator (with fresh check each time)
+      - name: Add or skip collaborator (with detailed logging)
         id: add-step
         if: steps.extract.outputs.username
         uses: actions/github-script@v7
@@ -87,50 +87,72 @@ jobs:
             const username = '${{ steps.extract.outputs.username }}';
             let isAlreadyCollaborator = false;
             let addError = '';
+            let statusMessage = '';
+            
+            console.log(`\n=== Starting collaborator check for: ${username} ===`);
             
             try {
               // Check if user is CURRENTLY a collaborator (fresh check, not cached)
-              await github.rest.repos.getCollaboratorPermissionLevel({
+              console.log(`Attempting to get collaborator permission level for ${username}...`);
+              const response = await github.rest.repos.getCollaboratorPermissionLevel({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 username: username
               });
               
-              console.log(`User ${username} is already a collaborator`);
+              console.log(`✓ API Response received:`, JSON.stringify(response.data, null, 2));
+              console.log(`User ${username} IS a collaborator with permission: ${response.data.permission}`);
               isAlreadyCollaborator = true;
+              statusMessage = `Already a collaborator with ${response.data.permission} access`;
               core.setOutput('is-collaborator', 'true');
+              core.setOutput('status', statusMessage);
             } catch (error) {
+              console.log(`✗ Error response: Status ${error.status}, Message: ${error.message}`);
+              
               if (error.status === 404) {
-                console.log(`User ${username} is NOT a collaborator - will add them`);
+                console.log(`User ${username} is NOT a collaborator (404) - Will add them now`);
                 isAlreadyCollaborator = false;
                 core.setOutput('is-collaborator', 'false');
                 
                 // User is not a collaborator, so add them now
                 try {
-                  // Verify user exists
-                  await github.rest.users.getByUsername({
+                  console.log(`\nVerifying user ${username} exists...`);
+                  const userCheck = await github.rest.users.getByUsername({
                     username: username
                   });
+                  console.log(`✓ User ${username} exists: ${userCheck.data.login}`);
                   
-                  // Add collaborator with pull permission (read-only)
-                  await github.rest.repos.addCollaborator({
+                  console.log(`\nAdding ${username} as collaborator with 'pull' permission...`);
+                  const addResponse = await github.rest.repos.addCollaborator({
                     owner: context.repo.owner,
                     repo: context.repo.repo,
                     username: username,
                     permission: 'pull'
                   });
                   
-                  console.log(`✓ Successfully added ${username} as collaborator with 'pull' permission`);
+                  console.log(`✓ Successfully added ${username} as collaborator`);
+                  console.log(`Response:`, JSON.stringify(addResponse.data, null, 2));
+                  statusMessage = `Successfully added as collaborator`;
                   core.setOutput('success', 'true');
+                  core.setOutput('status', statusMessage);
                 } catch (addErr) {
-                  console.error(`Error adding collaborator: ${addErr.message}`);
+                  console.error(`✗ Error adding collaborator: ${addErr.status} - ${addErr.message}`);
+                  console.error(`Full error:`, JSON.stringify(addErr, null, 2));
                   addError = addErr.message;
+                  statusMessage = `Error adding collaborator: ${addErr.message}`;
                   core.setOutput('error', addErr.message);
+                  core.setOutput('status', statusMessage);
                 }
               } else {
-                throw error;
+                console.error(`✗ Unexpected error (Status ${error.status}): ${error.message}`);
+                addError = `Unexpected API error: ${error.message}`;
+                statusMessage = addError;
+                core.setOutput('error', addError);
+                core.setOutput('status', statusMessage);
               }
             }
+            
+            console.log(`\n=== Collaborator check complete ===\n`);
 
       - name: Post approval comment
         if: steps.extract.outputs.username
@@ -141,11 +163,14 @@ jobs:
             const username = '${{ steps.extract.outputs.username }}';
             const isCollaborator = '${{ steps.add-step.outputs.is-collaborator }}';
             const addError = '${{ steps.add-step.outputs.error }}';
+            const status = '${{ steps.add-step.outputs.status }}';
+            
+            console.log(`Posting comment with status: ${status}`);
             
             let message = '';
             
             if (addError && addError !== '' && addError !== 'null') {
-              message = `❌ Error adding collaborator: ${addError}`;
+              message = `❌ Error adding collaborator: ${addError}\n\n**Status:** ${status}`;
             } else if (isCollaborator === 'true') {
               message = `✅ **Already a collaborator!** @${username} already has access.\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/new?template_name=qa-web-assignment&template_owner=sangeetha-rageswaran)**\n\nClick the link above to create your own repo from this template.`;
             } else {
@@ -159,7 +184,7 @@ jobs:
               body: message
             });
             
-            console.log(`Comment posted successfully`);
+            console.log(`✓ Comment posted successfully`);
 
       - name: Close the issue
         if: steps.extract.outputs.username
