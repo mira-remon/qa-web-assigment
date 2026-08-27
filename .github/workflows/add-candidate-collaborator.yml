@@ -77,7 +77,7 @@ jobs:
               process.exit(0);
             }
 
-      - name: Add or skip collaborator (with detailed logging)
+      - name: Add or resend collaborator invitation (with detailed logging)
         id: add-step
         if: steps.extract.outputs.username
         uses: actions/github-script@v7
@@ -101,11 +101,42 @@ jobs:
               });
               
               console.log(`✓ API Response received:`, JSON.stringify(response.data, null, 2));
-              console.log(`User ${username} IS a collaborator with permission: ${response.data.permission}`);
-              isAlreadyCollaborator = true;
-              statusMessage = `Already a collaborator with ${response.data.permission} access`;
-              core.setOutput('is-collaborator', 'true');
-              core.setOutput('status', statusMessage);
+              const permission = response.data.permission;
+              console.log(`User ${username} has permission: ${permission}`);
+              
+              // Check if permission is "none" (pending invitation)
+              if (permission === 'none') {
+                console.log(`⚠️  User has pending invitation (permission: none) - Re-sending invitation...`);
+                
+                try {
+                  console.log(`Resending collaborator invitation for ${username}...`);
+                  const resendResponse = await github.rest.repos.addCollaborator({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    username: username,
+                    permission: 'pull'
+                  });
+                  
+                  console.log(`✓ Successfully resent invitation to ${username}`);
+                  console.log(`Response:`, JSON.stringify(resendResponse.data, null, 2));
+                  statusMessage = `Invitation resent to ${username}`;
+                  core.setOutput('success', 'true');
+                  core.setOutput('status', statusMessage);
+                } catch (resendErr) {
+                  console.error(`✗ Error resending invitation: ${resendErr.status} - ${resendErr.message}`);
+                  addError = resendErr.message;
+                  statusMessage = `Error resending invitation: ${resendErr.message}`;
+                  core.setOutput('error', addError);
+                  core.setOutput('status', statusMessage);
+                }
+              } else {
+                // User has active permission
+                console.log(`User ${username} is already a collaborator with active permission: ${permission}`);
+                isAlreadyCollaborator = true;
+                statusMessage = `Already a collaborator with ${permission} access`;
+                core.setOutput('is-collaborator', 'true');
+                core.setOutput('status', statusMessage);
+              }
             } catch (error) {
               console.log(`✗ Error response: Status ${error.status}, Message: ${error.message}`);
               
@@ -140,7 +171,7 @@ jobs:
                   console.error(`Full error:`, JSON.stringify(addErr, null, 2));
                   addError = addErr.message;
                   statusMessage = `Error adding collaborator: ${addErr.message}`;
-                  core.setOutput('error', addErr.message);
+                  core.setOutput('error', addError);
                   core.setOutput('status', statusMessage);
                 }
               } else {
