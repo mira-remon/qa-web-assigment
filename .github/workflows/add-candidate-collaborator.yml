@@ -77,17 +77,19 @@ jobs:
               process.exit(0);
             }
 
-      - name: Check if user is already a collaborator
-        id: check-collaborator
+      - name: Add or skip collaborator (with fresh check each time)
+        id: add-step
         if: steps.extract.outputs.username
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
             const username = '${{ steps.extract.outputs.username }}';
+            let isAlreadyCollaborator = false;
+            let addError = '';
             
             try {
-              // Check if user is already a collaborator
+              // Check if user is CURRENTLY a collaborator (fresh check, not cached)
               await github.rest.repos.getCollaboratorPermissionLevel({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -95,44 +97,39 @@ jobs:
               });
               
               console.log(`User ${username} is already a collaborator`);
+              isAlreadyCollaborator = true;
               core.setOutput('is-collaborator', 'true');
             } catch (error) {
               if (error.status === 404) {
-                console.log(`User ${username} is not yet a collaborator`);
+                console.log(`User ${username} is NOT a collaborator - will add them`);
+                isAlreadyCollaborator = false;
                 core.setOutput('is-collaborator', 'false');
+                
+                // User is not a collaborator, so add them now
+                try {
+                  // Verify user exists
+                  await github.rest.users.getByUsername({
+                    username: username
+                  });
+                  
+                  // Add collaborator with pull permission (read-only)
+                  await github.rest.repos.addCollaborator({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    username: username,
+                    permission: 'pull'
+                  });
+                  
+                  console.log(`✓ Successfully added ${username} as collaborator with 'pull' permission`);
+                  core.setOutput('success', 'true');
+                } catch (addErr) {
+                  console.error(`Error adding collaborator: ${addErr.message}`);
+                  addError = addErr.message;
+                  core.setOutput('error', addErr.message);
+                }
               } else {
                 throw error;
               }
-            }
-
-      - name: Add collaborator (if not already added)
-        id: add-step
-        if: steps.check-collaborator.outputs.is-collaborator == 'false'
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.WORKFLOW_TOKEN }}
-          script: |
-            const username = '${{ steps.extract.outputs.username }}';
-            
-            try {
-              // Verify user exists
-              await github.rest.users.getByUsername({
-                username: username
-              });
-              
-              // Add collaborator with pull permission (read-only)
-              await github.rest.repos.addCollaborator({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                username: username,
-                permission: 'pull'
-              });
-              
-              console.log(`✓ Added ${username} as collaborator with 'pull' permission`);
-              core.setOutput('success', 'true');
-            } catch (error) {
-              console.error(`Error: ${error.message}`);
-              core.setOutput('error', error.message);
             }
 
       - name: Post approval comment
@@ -142,7 +139,7 @@ jobs:
           github-token: ${{ secrets.WORKFLOW_TOKEN }}
           script: |
             const username = '${{ steps.extract.outputs.username }}';
-            const isCollaborator = '${{ steps.check-collaborator.outputs.is-collaborator }}';
+            const isCollaborator = '${{ steps.add-step.outputs.is-collaborator }}';
             const addError = '${{ steps.add-step.outputs.error }}';
             
             let message = '';
