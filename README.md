@@ -59,6 +59,7 @@ I used ChatGPT as a coding assistant in two places:
 
 - To help diagnose an npm 12 installation error caused by `allow-remote=none` and a lockfile that pointed to ABN AMRO's private Nexus registry
 - To help optimize the data-driven invalid-login scenarios in `tests/specs/login.spec.js`
+- To add few code documentation and generate the readme
 
 I reviewed and adapted the suggestions to this application and verified the result by running the tests and production build.
 
