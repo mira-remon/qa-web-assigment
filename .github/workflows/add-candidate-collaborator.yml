@@ -1,8 +1,8 @@
-name: Add Candidate as Collaborator (With Approval via Reaction)
+name: Add Candidate as Collaborator (With Approval)
 
 on:
   issue_comment:
-    types: [created, edited]
+    types: [created]
 
 jobs:
   add-collaborator:
@@ -12,7 +12,7 @@ jobs:
       issues: write
 
     steps:
-      - name: Check if owner added approval (by checking if comment body contains +1 or 👍)
+      - name: Check if comment is approval from owner
         id: check-approval
         uses: actions/github-script@v7
         with:
@@ -189,7 +189,7 @@ jobs:
             
             console.log(`\n=== Collaborator check complete ===\n`);
 
-      - name: Post approval comment
+      - name: Post approval comment with mention
         if: steps.extract.outputs.username
         uses: actions/github-script@v7
         with:
@@ -205,7 +205,7 @@ jobs:
             let message = '';
             
             if (addError && addError !== '' && addError !== 'null') {
-              message = `❌ Error adding collaborator: ${addError}\n\n**Status:** ${status}`;
+              message = `❌ @${username} Error adding collaborator: ${addError}\n\n**Status:** ${status}`;
             } else if (isCollaborator === 'true') {
               message = `✅ **Already a collaborator!** @${username} already has access.\n\n📝 You can now access the template and generate your own repository:\n\n🔗 **[Use this template →](https://github.com/new?template_name=qa-web-assignment&template_owner=sangeetha-rageswaran)**\n\nClick the link above to create your own repo from this template.`;
             } else {
@@ -219,7 +219,7 @@ jobs:
               body: message
             });
             
-            console.log(`✓ Comment posted successfully`);
+            console.log(`✓ Comment posted successfully with @mention`);
 
       - name: Close the issue
         if: steps.extract.outputs.username
